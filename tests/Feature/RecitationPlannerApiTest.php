@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\QuranVerse;
+use App\Models\RecitationHistory;
 use App\Models\RecitationPlan;
 use App\Models\RecitationSession;
 use App\Models\Surah;
@@ -493,5 +494,65 @@ class RecitationPlannerApiTest extends TestCase
         Sanctum::actingAs(User::factory()->create());
         $this->patchJson("/api/recitation/bookmarks/{$id}", ['prayer_tags' => ['fajr']])
             ->assertForbidden();
+    }
+
+    public function test_bookmarks_and_ayah_recency_report_days_since_last_recitation(): void
+    {
+        Carbon::setTestNow('2026-06-15 10:00:00');
+        $this->seedSurah(78, 40);
+        $this->seedSurah(79, 46);
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+
+        $history = fn (string $date, int $ss, int $sa, int $es, int $ea) => RecitationHistory::query()->create([
+            'user_id' => $user->id,
+            'date' => $date,
+            'prayer_name' => 'fajr',
+            'rakaa_number' => 1,
+            'start_surah' => $ss,
+            'start_ayah' => $sa,
+            'end_surah' => $es,
+            'end_ayah' => $ea,
+            'is_from_plan' => true,
+        ]);
+
+        $history('2026-06-01', 78, 1, 78, 10);
+        $history('2026-06-12', 78, 5, 78, 8);
+        $history('2026-06-14', 78, 38, 79, 5);
+
+        $early = $this->postJson('/api/recitation/bookmarks', [
+            'start_surah' => 78, 'start_ayah' => 1, 'end_surah' => 78, 'end_ayah' => 16,
+        ])->assertCreated()->assertJsonPath('days_since_last_recitation', 3)->json('id');
+
+        $this->postJson('/api/recitation/bookmarks', [
+            'start_surah' => 78, 'start_ayah' => 17, 'end_surah' => 78, 'end_ayah' => 30,
+        ])->assertCreated()->assertJsonPath('days_since_last_recitation', null);
+
+        $this->postJson('/api/recitation/bookmarks', [
+            'start_surah' => 79, 'start_ayah' => 1, 'end_surah' => 79, 'end_ayah' => 3,
+        ])->assertCreated()->assertJsonPath('last_recited_at', '2026-06-14');
+
+        $this->patchJson("/api/recitation/bookmarks/{$early}", ['prayer_tags' => ['fajr']])
+            ->assertOk()
+            ->assertJsonPath('days_since_last_recitation', 3);
+
+        $list = collect($this->getJson('/api/recitation/bookmarks')->assertOk()->json('data'))
+            ->keyBy('start_ayah');
+        $this->assertSame(3, $list[1]['days_since_last_recitation']);
+        $this->assertNull($list[17]['days_since_last_recitation']);
+
+        $ranges = $this->getJson('/api/recitation/ayah-recency?surah=78')->assertOk()->json('data');
+        $this->assertEqualsCanonicalizing([
+            ['from_ayah' => 38, 'to_ayah' => null, 'last_recited_at' => '2026-06-14', 'days_since_last_recitation' => 1],
+            ['from_ayah' => 5, 'to_ayah' => 8, 'last_recited_at' => '2026-06-12', 'days_since_last_recitation' => 3],
+            ['from_ayah' => 1, 'to_ayah' => 10, 'last_recited_at' => '2026-06-01', 'days_since_last_recitation' => 14],
+        ], $ranges);
+
+        $this->getJson('/api/recitation/ayah-recency?surah=79')
+            ->assertOk()
+            ->assertJsonPath('data.0.from_ayah', 1)
+            ->assertJsonPath('data.0.to_ayah', 5);
+
+        $this->getJson('/api/recitation/ayah-recency')->assertStatus(422);
     }
 }

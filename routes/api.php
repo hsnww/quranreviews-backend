@@ -69,6 +69,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/recitation/archive', [RecitationPlannerController::class, 'archive']);
     Route::get('/recitation/ayah-status', [RecitationPlannerController::class, 'ayahStatus']);
     Route::get('/recitation/surah-summary', [RecitationPlannerController::class, 'surahSummary']);
+    Route::get('/recitation/ayah-recency', [RecitationPlannerController::class, 'ayahRecency']);
     Route::get('/recitation/bookmarks', [RecitationPlannerController::class, 'indexBookmarks']);
     Route::post('/recitation/bookmarks', [RecitationPlannerController::class, 'storeBookmark']);
     Route::patch('/recitation/bookmarks/{bookmark}', [RecitationPlannerController::class, 'updateBookmark']);

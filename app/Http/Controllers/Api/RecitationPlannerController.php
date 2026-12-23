@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use App\Services\AyahRecitationStatusService;
 use App\Services\RecitationCompletionService;
 use App\Services\RecitationPlannerService;
+use App\Services\RecitationRecencyService;
 use App\Services\RecitationSegmentValidator;
 use App\Services\SurahRecitationSummaryService;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class RecitationPlannerController extends Controller
         private RecitationCompletionService $completionService,
         private AyahRecitationStatusService $ayahStatusService,
         private SurahRecitationSummaryService $surahSummaryService,
+        private RecitationRecencyService $recencyService,
     ) {}
 
     public function indexPlans(Request $request)
@@ -250,7 +252,45 @@ class RecitationPlannerController extends Controller
             ->latest()
             ->get();
 
+        $this->attachRecency((int) $request->user()->id, $bookmarks);
+
         return response()->json(['data' => $bookmarks]);
+    }
+
+    /**
+     * آخر قراءة لكل آية في سورة: نطاقات من الأرشيف مع تاريخ آخر قراءة لكل نطاق
+     * (to_ayah = null يعني حتى آخر السورة).
+     */
+    public function ayahRecency(Request $request)
+    {
+        $validated = $request->validate([
+            'surah' => ['required', 'integer', 'between:1,114'],
+        ]);
+
+        $ranges = array_map(
+            fn (array $r) => $r + ['days_since_last_recitation' => RecitationRecencyService::daysSince($r['last_recited_at'])],
+            $this->recencyService->surahAyahRanges((int) $request->user()->id, (int) $validated['surah'])
+        );
+
+        return response()->json(['data' => $ranges]);
+    }
+
+    /**
+     * يضيف last_recited_at وdays_since_last_recitation لكل مقطع محفوظ
+     * (آخر أرشفة تقاطعت مع أي آية من المقطع).
+     *
+     * @param  iterable<int, RecitationBookmark>  $bookmarks
+     */
+    private function attachRecency(int $userId, iterable $bookmarks): void
+    {
+        $bookmarks = collect($bookmarks)->values();
+        $last = $this->recencyService->lastRecitedForRanges($userId, $bookmarks->all());
+
+        foreach ($bookmarks as $i => $bookmark) {
+            $date = $last[$i] ?? null;
+            $bookmark->setAttribute('last_recited_at', $date);
+            $bookmark->setAttribute('days_since_last_recitation', RecitationRecencyService::daysSince($date));
+        }
     }
 
     public function storeBookmark(StoreRecitationBookmarkRequest $request)
@@ -263,6 +303,8 @@ class RecitationPlannerController extends Controller
             'prayer_tags' => RecitationBookmark::normalizePrayerTags($payload['prayer_tags'] ?? []),
             'user_id' => (int) $request->user()->id,
         ]);
+
+        $this->attachRecency((int) $request->user()->id, [$bookmark]);
 
         return response()->json($bookmark, 201);
     }
@@ -280,6 +322,8 @@ class RecitationPlannerController extends Controller
         $bookmark->update([
             'prayer_tags' => RecitationBookmark::normalizePrayerTags($payload['prayer_tags']),
         ]);
+
+        $this->attachRecency((int) $request->user()->id, [$bookmark]);
 
         return response()->json($bookmark);
     }
