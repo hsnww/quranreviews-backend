@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# 8.2 لأن composer.lock مقفول على lcobucci/clock 3.1 (لا يدعم 8.3)
-FROM serversideup/php:8.2-fpm-nginx AS base
+# 8.5 لمطابقة خادم الإنتاج (Forge)؛ composer.lock محدَّث لحزم تدعم 8.5
+FROM serversideup/php:8.5-fpm-nginx AS base
 USER root
 RUN install-php-extensions intl gd zip bcmath exif
 WORKDIR /var/www/html
