@@ -119,4 +119,25 @@ class StudyPlansApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('plan.display_title', 'مراجعة جزء عم');
     }
+
+    public function test_excel_and_pdf_exports_produce_real_files(): void
+    {
+        $planId = $this->postJson('/api/review-plans', $this->payload('new', '2026-11-22', 'الفاتحة'))
+            ->assertCreated()
+            ->json('plan.id');
+        $token = $this->user->createToken('test')->plainTextToken;
+
+        $excel = $this->get("/api/review-plans/export/excel?token={$token}&plan_id={$planId}");
+        $excel->assertOk();
+        $path = $excel->baseResponse->getFile()->getPathname();
+
+        $rows = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet()->toArray();
+        $this->assertSame('اليوم', $rows[0][0]);
+        $this->assertCount(3, $rows);
+        $this->assertSame('الفاتحة', $rows[1][2]);
+
+        $pdf = $this->get("/api/review-plans/export/pdf?token={$token}&plan_id={$planId}");
+        $pdf->assertOk();
+        $this->assertStringStartsWith('%PDF', (string) $pdf->getContent());
+    }
 }
