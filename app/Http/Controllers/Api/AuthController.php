@@ -106,8 +106,8 @@ class AuthController extends Controller
         $user = User::where('email', $request->email)->first();
         $token = Str::random(60);
         
-        // حفظ التوكن في جدول password_resets
-        DB::table('password_resets')->updateOrInsert(
+        // حفظ التوكن في جدول password_reset_tokens
+        DB::table('password_reset_tokens')->updateOrInsert(
             ['email' => $request->email],
             ['token' => Hash::make($token), 'created_at' => now()]
         );
@@ -136,7 +136,7 @@ class AuthController extends Controller
         }
 
         // التحقق من صحة التوكن
-        $passwordReset = DB::table('password_resets')
+        $passwordReset = DB::table('password_reset_tokens')
             ->where('email', $request->email)
             ->where('created_at', '>', now()->subHour())
             ->first();
@@ -154,7 +154,7 @@ class AuthController extends Controller
         ]);
 
         // حذف التوكن المستخدم
-        DB::table('password_resets')->where('email', $request->email)->delete();
+        DB::table('password_reset_tokens')->where('email', $request->email)->delete();
 
         return response()->json([
             'message' => 'تم إعادة تعيين كلمة المرور بنجاح'
