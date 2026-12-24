@@ -75,6 +75,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(RecitationHistory::class);
     }
 
+    public function prayerLogs()
+    {
+        return $this->hasMany(PrayerLog::class);
+    }
+
     public function recitationBookmarks()
     {
         return $this->hasMany(RecitationBookmark::class);

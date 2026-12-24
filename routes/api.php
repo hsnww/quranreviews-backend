@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\StudentMemorizationController;
 use App\Http\Controllers\Api\ReviewPlanExportController;
 use App\Http\Controllers\Api\QuizSessionController;
 use App\Http\Controllers\Api\RecitationPlannerController;
+use App\Http\Controllers\Api\TakbirController;
 use Illuminate\Support\Facades\Route;
 
 
@@ -74,6 +75,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/recitation/bookmarks', [RecitationPlannerController::class, 'storeBookmark']);
     Route::patch('/recitation/bookmarks/{bookmark}', [RecitationPlannerController::class, 'updateBookmark']);
     Route::delete('/recitation/bookmarks/{bookmark}', [RecitationPlannerController::class, 'destroyBookmark']);
+
+    // تحدّي التكبيرة الأولى (براءتان)
+    Route::get('/takbir', [TakbirController::class, 'index']);
+    Route::put('/takbir/logs', [TakbirController::class, 'upsert']);
 
 });
 
