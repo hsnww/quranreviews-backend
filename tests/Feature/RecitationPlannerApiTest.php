@@ -522,7 +522,10 @@ class RecitationPlannerApiTest extends TestCase
 
         $early = $this->postJson('/api/recitation/bookmarks', [
             'start_surah' => 78, 'start_ayah' => 1, 'end_surah' => 78, 'end_ayah' => 16,
-        ])->assertCreated()->assertJsonPath('days_since_last_recitation', 3)->json('id');
+        ])->assertCreated()
+            ->assertJsonPath('days_since_last_recitation', 3)
+            ->assertJsonPath('start_ayah_text', 'نص 78:1')
+            ->json('id');
 
         $this->postJson('/api/recitation/bookmarks', [
             'start_surah' => 78, 'start_ayah' => 17, 'end_surah' => 78, 'end_ayah' => 30,
@@ -540,6 +543,7 @@ class RecitationPlannerApiTest extends TestCase
             ->keyBy('start_ayah');
         $this->assertSame(3, $list[1]['days_since_last_recitation']);
         $this->assertNull($list[17]['days_since_last_recitation']);
+        $this->assertSame('نص 78:17', $list[17]['start_ayah_text']);
 
         $ranges = $this->getJson('/api/recitation/ayah-recency?surah=78')->assertOk()->json('data');
         $this->assertEqualsCanonicalizing([

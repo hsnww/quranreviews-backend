@@ -9,6 +9,7 @@ use App\Http\Requests\StoreRecitationPlanRequest;
 use App\Http\Requests\StoreRecitationSegmentRequest;
 use App\Http\Requests\UpdateRecitationSegmentRequest;
 use App\Http\Requests\UpsertRecitationSessionsRequest;
+use App\Models\QuranVerse;
 use App\Models\RecitationBookmark;
 use App\Models\RecitationHistory;
 use App\Models\RecitationPlan;
@@ -252,7 +253,7 @@ class RecitationPlannerController extends Controller
             ->latest()
             ->get();
 
-        $this->attachRecency((int) $request->user()->id, $bookmarks);
+        $this->attachBookmarkInfo((int) $request->user()->id, $bookmarks);
 
         return response()->json(['data' => $bookmarks]);
     }
@@ -281,15 +282,29 @@ class RecitationPlannerController extends Controller
      *
      * @param  iterable<int, RecitationBookmark>  $bookmarks
      */
-    private function attachRecency(int $userId, iterable $bookmarks): void
+    /** يضيف لكل مقطع: آخر قراءة له، ونص آية بدايته (يُعرض أوله في بنك المقاطع). */
+    private function attachBookmarkInfo(int $userId, iterable $bookmarks): void
     {
         $bookmarks = collect($bookmarks)->values();
         $last = $this->recencyService->lastRecitedForRanges($userId, $bookmarks->all());
+
+        $startTexts = $bookmarks->isEmpty() ? collect() : QuranVerse::query()
+            ->where(function ($q) use ($bookmarks) {
+                foreach ($bookmarks->unique(fn ($b) => $b->start_surah . ':' . $b->start_ayah) as $b) {
+                    $q->orWhere(fn ($w) => $w->where('sora', $b->start_surah)->where('ayah', $b->start_ayah));
+                }
+            })
+            ->get(['sora', 'ayah', 'text'])
+            ->keyBy(fn ($v) => $v->sora . ':' . $v->ayah);
 
         foreach ($bookmarks as $i => $bookmark) {
             $date = $last[$i] ?? null;
             $bookmark->setAttribute('last_recited_at', $date);
             $bookmark->setAttribute('days_since_last_recitation', RecitationRecencyService::daysSince($date));
+            $bookmark->setAttribute(
+                'start_ayah_text',
+                $startTexts->get($bookmark->start_surah . ':' . $bookmark->start_ayah)?->text
+            );
         }
     }
 
@@ -304,7 +319,7 @@ class RecitationPlannerController extends Controller
             'user_id' => (int) $request->user()->id,
         ]);
 
-        $this->attachRecency((int) $request->user()->id, [$bookmark]);
+        $this->attachBookmarkInfo((int) $request->user()->id, [$bookmark]);
 
         return response()->json($bookmark, 201);
     }
@@ -323,7 +338,7 @@ class RecitationPlannerController extends Controller
             'prayer_tags' => RecitationBookmark::normalizePrayerTags($payload['prayer_tags']),
         ]);
 
-        $this->attachRecency((int) $request->user()->id, [$bookmark]);
+        $this->attachBookmarkInfo((int) $request->user()->id, [$bookmark]);
 
         return response()->json($bookmark);
     }
