@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ArticleController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\EmailController;
 use App\Http\Controllers\Api\NewChunksController;
 use App\Http\Controllers\Api\QuranController;
 use Illuminate\Http\Request;
@@ -93,6 +94,12 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/reset-password', [AuthController::class, 'resetPassword']);
     });
     Route::middleware('auth:sanctum')->get('/user', [AuthController::class, 'me']);
+
+    // تأكيد البريد وإلغاء الاشتراك: روابط موقَّعة تصل في الرسائل.
+    Route::get('/email/verify/{id}/{hash}', [EmailController::class, 'verify'])->name('email.verify');
+    Route::match(['get', 'post'], '/email/unsubscribe/{id}', [EmailController::class, 'unsubscribe'])->name('email.unsubscribe');
+    Route::middleware(['auth:sanctum', 'throttle:3,10'])
+        ->post('/email/verification-notification', [EmailController::class, 'resend']);
     Route::middleware('auth:sanctum')->put('/user', [AuthController::class, 'updateUser']);
     Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
 

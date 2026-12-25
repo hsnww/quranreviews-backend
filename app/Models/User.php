@@ -9,6 +9,8 @@ use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\URL;
 
 class User extends Authenticatable implements FilamentUser
 {
@@ -46,6 +48,7 @@ class User extends Authenticatable implements FilamentUser
     {
         return [
             'email_verified_at' => 'datetime',
+            'updates_unsubscribed_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
@@ -83,6 +86,46 @@ class User extends Authenticatable implements FilamentUser
     public function recitationBookmarks()
     {
         return $this->hasMany(RecitationBookmark::class);
+    }
+
+    /** دومينات الحسابات التجريبية التي لا يُرسل إليها شيء. */
+    public const UNDELIVERABLE_DOMAINS = ['example.com', 'example.org', 'example.net', 'test.com'];
+
+    /** مدة صلاحية رابط تأكيد البريد (طويلة لأن رسائل التحديثات تُرسل على أيام). */
+    public const VERIFY_LINK_DAYS = 30;
+
+    /** من يمكن أن تصله رسائل التحديثات: بريد بصيغة صالحة، ليس تجريبيًا، ولم يُلغِ اشتراكه. */
+    public function scopeMailable(Builder $query): Builder
+    {
+        $query->whereNull('updates_unsubscribed_at')->where('email', 'like', '%_@_%._%');
+        foreach (self::UNDELIVERABLE_DOMAINS as $domain) {
+            $query->where('email', 'not like', '%@' . $domain);
+        }
+
+        return $query;
+    }
+
+    public function hasDeliverableEmail(): bool
+    {
+        if (! filter_var($this->email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+        $domain = strtolower(substr(strrchr($this->email, '@'), 1));
+
+        return str_contains($domain, '.') && ! in_array($domain, self::UNDELIVERABLE_DOMAINS, true);
+    }
+
+    public function emailVerificationUrl(): string
+    {
+        return URL::temporarySignedRoute('email.verify', now()->addDays(self::VERIFY_LINK_DAYS), [
+            'id' => $this->id,
+            'hash' => sha1($this->email),
+        ]);
+    }
+
+    public function unsubscribeUrl(): string
+    {
+        return URL::signedRoute('email.unsubscribe', ['id' => $this->id]);
     }
 
     /**

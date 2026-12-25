@@ -67,6 +67,8 @@ class AuthController extends Controller
             'institution' => $request->institution ?? null,
         ]);
 
+        EmailController::sendVerification($user);
+
         $token = $user->createToken('auth_token')->plainTextToken;
 
         return response()->json([
@@ -147,11 +149,14 @@ class AuthController extends Controller
             ], 400);
         }
 
-        // تحديث كلمة المرور
+        // تحديث كلمة المرور. فتح رابط الاستعادة يثبت ملكية البريد، فنؤكده إن لم يكن مؤكَّدًا.
         $user = User::where('email', $request->email)->first();
         $user->update([
             'password' => Hash::make($request->password)
         ]);
+        if ($user->email_verified_at === null) {
+            $user->forceFill(['email_verified_at' => now()])->save();
+        }
 
         // حذف التوكن المستخدم
         DB::table('password_reset_tokens')->where('email', $request->email)->delete();
@@ -172,6 +177,7 @@ class AuthController extends Controller
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'email_verified' => $user->email_verified_at !== null,
             'institution' => $student?->institution ?? '—',
             'memorized_count' => $student?->memorization?->count() ?? 0,
         ]);
@@ -201,10 +207,18 @@ class AuthController extends Controller
         if ($request->has('name')) {
             $user->name = $request->name;
         }
+        $emailChanged = $request->has('email') && strcasecmp($request->email, $user->email) !== 0;
         if ($request->has('email')) {
             $user->email = $request->email;
         }
+        if ($emailChanged) {
+            // البريد الجديد لم يُؤكَّد بعد.
+            $user->email_verified_at = null;
+        }
         $user->save();
+        if ($emailChanged) {
+            EmailController::sendVerification($user);
+        }
 
         // تحديث بيانات الطالب
         if ($student) {

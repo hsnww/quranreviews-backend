@@ -9,6 +9,8 @@ use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use App\Http\Controllers\Api\EmailController;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Hash;
 
 class UserResource extends Resource
@@ -63,6 +65,22 @@ class UserResource extends Resource
                     ->searchable()
                     ->copyable(),
 
+                Tables\Columns\IconColumn::make('email_verified_at')
+                    ->label('مؤكَّد؟')
+                    ->getStateUsing(fn (User $record): bool => $record->email_verified_at !== null)
+                    ->boolean()
+                    ->tooltip(fn (User $record) => $record->email_verified_at?->timezone('Asia/Riyadh')->format('d M Y - H:i')),
+
+                Tables\Columns\TextColumn::make('mail_status')
+                    ->label('التحديثات')
+                    ->badge()
+                    ->getStateUsing(fn (User $record): string => match (true) {
+                        ! $record->hasDeliverableEmail() => 'عنوان غير صالح',
+                        $record->updates_unsubscribed_at !== null => 'أوقفها',
+                        default => 'تصله',
+                    })
+                    ->color(fn (string $state) => $state === 'تصله' ? 'success' : 'gray'),
+
                 Tables\Columns\IconColumn::make('student')
                     ->label('طالب؟')
                     ->getStateUsing(fn (User $record): bool => $record->student()->exists())
@@ -88,8 +106,35 @@ class UserResource extends Resource
                 Tables\Filters\Filter::make('is_student')
                     ->label('الطلاب فقط')
                     ->query(fn ($query) => $query->whereHas('student')),
+
+                Tables\Filters\TernaryFilter::make('email_verified_at')
+                    ->label('تأكيد البريد')
+                    ->nullable()
+                    ->trueLabel('المؤكَّدون')
+                    ->falseLabel('غير المؤكَّدين'),
+
+                Tables\Filters\Filter::make('mailable')
+                    ->label('تصلهم التحديثات')
+                    ->query(fn ($query) => $query->mailable()),
+
+                Tables\Filters\Filter::make('unsubscribed')
+                    ->label('أوقفوا التحديثات')
+                    ->query(fn ($query) => $query->whereNotNull('updates_unsubscribed_at')),
             ])
             ->actions([
+                Tables\Actions\Action::make('sendVerification')
+                    ->label('إرسال رابط التأكيد')
+                    ->icon('heroicon-o-envelope')
+                    ->color('gray')
+                    ->visible(fn (User $record) => $record->email_verified_at === null && $record->hasDeliverableEmail())
+                    ->requiresConfirmation()
+                    ->action(function (User $record) {
+                        $ok = EmailController::sendVerification($record);
+                        Notification::make()
+                            ->title($ok ? 'أُرسل رابط التأكيد إلى ' . $record->email : 'تعذّر الإرسال، راجع السجل')
+                            ->{$ok ? 'success' : 'danger'}()
+                            ->send();
+                    }),
                 Tables\Actions\EditAction::make(),
             ])
             ->bulkActions([

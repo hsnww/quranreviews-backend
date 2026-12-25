@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // حذف التوكنات المنتهية حتى لا ينتفخ جدول personal_access_tokens.
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
+
+// طابور رسائل التحديثات: دفعة كل خمس دقائق في حدود الحد اليومي (CampaignSender).
+Schedule::command('campaigns:send-batch')->everyFiveMinutes()->withoutOverlapping();
