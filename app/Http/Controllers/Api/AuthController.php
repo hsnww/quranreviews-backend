@@ -92,6 +92,55 @@ class AuthController extends Controller
         ]);
     }
 
+    /**
+     * توكن جديد قبل انتهاء الحالي (التوكن ينتهي بعد مدة ثابتة من إنشائه).
+     * الحالي يبقى صالحًا حتى ينتهي: لو انقطع الاتصال قبل وصول الجديد لا يخرج المستخدم من حسابه.
+     */
+    public function refreshToken(Request $request)
+    {
+        $token = $request->user()->createToken('auth_token');
+        $minutes = (int) config('sanctum.expiration');
+
+        return response()->json([
+            'token' => $token->plainTextToken,
+            'expires_at' => $minutes > 0
+                ? $token->accessToken->created_at->copy()->addMinutes($minutes)->toIso8601String()
+                : null,
+        ]);
+    }
+
+    /**
+     * حذف الحساب نهائيًا بعد تأكيد كلمة المرور.
+     * كلمة المرور الخاطئة ترجع 422 لا 401، لأن الواجهات تعامل 401 على أنه انتهاء الجلسة.
+     */
+    public function deleteUser(Request $request)
+    {
+        $user = $request->user();
+        $password = $request->input('password');
+
+        if (! is_string($password) || ! Hash::check($password, $user->password)) {
+            return response()->json([
+                'message' => 'كلمة المرور غير صحيحة',
+                'errors' => ['password' => ['كلمة المرور غير صحيحة']],
+            ], 422);
+        }
+
+        // دخول لوحة الإدارة مربوط بالبريد وحده: لو حُذف الحساب لأمكن لغيره التسجيل به ودخولها.
+        if ($user->isAdmin()) {
+            return response()->json(['message' => 'لا يمكن حذف حساب الإدارة'], 403);
+        }
+
+        DB::transaction(function () use ($user) {
+            // هذه الجداول غير مربوطة بالمستخدم بمفتاح أجنبي، والباقي يُحذف تلقائيًا (cascade).
+            $user->tokens()->delete();
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+            $user->delete();
+        });
+
+        return response()->json(['message' => 'تم حذف حسابك وبياناته نهائيًا']);
+    }
+
     public function forgotPassword(Request $request)
     {
         $validator = Validator::make($request->all(), [
@@ -157,6 +206,9 @@ class AuthController extends Controller
         if ($user->email_verified_at === null) {
             $user->forceFill(['email_verified_at' => now()])->save();
         }
+
+        // إنهاء الجلسات القائمة: التوكن قابل للتجديد، فلا يبقى بيد من سُرب إليه بعد تغيير كلمة المرور.
+        $user->tokens()->delete();
 
         // حذف التوكن المستخدم
         DB::table('password_reset_tokens')->where('email', $request->email)->delete();

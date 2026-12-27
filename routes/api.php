@@ -102,6 +102,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->post('/email/verification-notification', [EmailController::class, 'resend']);
     Route::middleware('auth:sanctum')->put('/user', [AuthController::class, 'updateUser']);
     Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
+    Route::middleware(['auth:sanctum', 'throttle:auth'])->delete('/user', [AuthController::class, 'deleteUser']);
+    Route::middleware(['auth:sanctum', 'throttle:10,1'])->post('/token/refresh', [AuthController::class, 'refreshToken']);
 
     // مدونة الموقع — عامة للقراءة فقط
     // طلبات الواجهة تأتي من سيرفر Next نفسه (IP واحد) مع تخزين مؤقت، فالحد واسع نسبيًا
