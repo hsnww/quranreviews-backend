@@ -231,31 +231,34 @@ class StudentMemorizationController extends Controller
             'qrtrs.*' => 'string|regex:/^\\d+-\\d+-\\d+-\\d+$/',
         ]);
 
-        // 🧹 حذف المحفوظات القديمة
-        StudentMemorization::where('student_id', $student->id)->delete();
+        $selected = array_flip($validated['qrtrs']);
+        $now = now();
 
-        foreach ($validated['qrtrs'] as $qrtrKey) {
-            [$qrtr, $jozo, $hizb, $sora] = explode('-', $qrtrKey);
+        $rows = QuranVerse::query()
+            ->selectRaw('qrtr, jozo, hizb, sora, MIN(id) as from_id, MAX(id) as to_id')
+            ->groupBy('qrtr', 'jozo', 'hizb', 'sora')
+            ->orderBy('from_id')
+            ->toBase()
+            ->get()
+            ->filter(fn ($c) => isset($selected["{$c->qrtr}-{$c->jozo}-{$c->hizb}-{$c->sora}"]))
+            ->map(fn ($c) => [
+                'student_id' => $student->id,
+                'from_verse_id' => $c->from_id,
+                'to_verse_id' => $c->to_id,
+                'note' => null,
+                'type' => 'initial',
+                'verified' => false,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])
+            ->values()
+            ->all();
 
-            // 🕵️‍♂️ استخراج الآيات التي تطابق هذا الربع
-            $verses = QuranVerse::where('qrtr', $qrtr)
-                ->where('jozo', $jozo)
-                ->where('hizb', $hizb)
-                ->where('sora', $sora)
-                ->orderBy('id')
-                ->get();
-
-            if ($verses->isEmpty()) continue;
-
-            StudentMemorization::create([
-                'student_id'    => $student->id,
-                'from_verse_id' => $verses->first()->id,
-                'to_verse_id'   => $verses->last()->id,
-                'note'          => null,
-                'type'          => 'initial',
-                'verified'      => false,
-            ]);
-        }
+        // الاستبدال كله أو لا شيء: انقطاعٌ في المنتصف لا يُضيع المحفوظ القديم.
+        DB::transaction(function () use ($student, $rows) {
+            StudentMemorization::where('student_id', $student->id)->delete();
+            StudentMemorization::insert($rows);
+        });
 
         $this->clearMemorizationChunksCache($student->id);
 
