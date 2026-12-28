@@ -97,7 +97,6 @@ class StudentMemorizationChunksFilterTest extends TestCase
                 'to_verse_id' => $verses[4]->id,
             ]);
         }
-        // يملأ التخزين المؤقت بالحالة القديمة.
         $this->getJson('/api/student-memorization/chunks')
             ->assertJsonPath('0.memorized', false)
             ->assertJsonPath('2.memorized', true);
@@ -116,6 +115,32 @@ class StudentMemorizationChunksFilterTest extends TestCase
         $this->getJson('/api/student-memorization/chunks')
             ->assertJsonPath('0.memorized', true)
             ->assertJsonPath('2.memorized', false);
+    }
+
+    public function test_chunk_is_memorized_only_when_ranges_cover_all_of_it(): void
+    {
+        $user = User::factory()->create();
+        $student = Student::create(['user_id' => $user->id]);
+        Sanctum::actingAs($user);
+
+        $ids = [];
+        foreach ([1, 1, 1, 1, 2, 2, 3, 3] as $i => $qrtr) {
+            $ids[] = QuranVerse::create([
+                'sora' => 1, 'ayah' => $i + 1, 'text' => "v$i",
+                'page' => 1, 'hizb' => 1, 'qrtr' => $qrtr, 'jozo' => 1,
+            ])->id;
+        }
+        // الربع 1 من مقطعين متجاورين (أحدهما معكوس)، والثاني داخل مقطع أوسع، والثالث ناقص.
+        foreach ([[1, 0], [2, 6], [3, 3]] as [$from, $to]) {
+            StudentMemorization::create([
+                'student_id' => $student->id,
+                'from_verse_id' => $ids[$from],
+                'to_verse_id' => $ids[$to],
+            ]);
+        }
+
+        $chunks = $this->getJson('/api/student-memorization/chunks')->assertOk()->json();
+        $this->assertSame([true, true, false], array_column($chunks, 'memorized'));
     }
 
     public function test_update_requires_a_selection_and_keeps_existing(): void

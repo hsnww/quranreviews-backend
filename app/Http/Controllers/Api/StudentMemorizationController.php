@@ -4,12 +4,12 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\QuranVerse;
+use App\Models\Student;
 use App\Models\StudentMemorization;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Models\Surah;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Cache;
 
 class StudentMemorizationController extends Controller
 {
@@ -159,67 +159,67 @@ class StudentMemorizationController extends Controller
         ]);
         $jozo = $validated['jozo'] ?? null;
 
-        return response()->json(
-            Cache::remember(
-                $this->memorizationChunksCacheKey($student->id, $jozo),
-                now()->addMinutes(3),
-                function () use ($student, $jozo) {
-                    // جلب مقاطع المحفوظ
-                    $memorizedRanges = $student->memorizedParts()
-                        ->select('from_verse_id', 'to_verse_id')
-                        ->get()
-                        ->map(function ($part) {
-                            $from = min($part->from_verse_id, $part->to_verse_id);
-                            $to = max($part->from_verse_id, $part->to_verse_id);
-                            return [$from, $to];
-                        });
+        $ranges = $this->mergedMemorizedRanges($student);
+        $surahNames = Surah::pluck('name', 'id');
 
-                    // استعلام واحد فقط لكل الآيات المطلوبة (مع فلترة الجزء إن وُجدت)
-                    $versesQuery = QuranVerse::query()
-                        ->select('id', 'qrtr', 'jozo', 'hizb', 'sora')
-                        ->when($jozo !== null, fn ($q) => $q->where('jozo', $jozo))
-                        ->orderBy('jozo')
-                        ->orderBy('hizb')
-                        ->orderBy('qrtr')
-                        ->orderBy('id');
+        $chunks = $this->quranChunks()
+            ->when($jozo !== null, fn ($q) => $q->where('jozo', $jozo))
+            ->orderBy('jozo')
+            ->orderBy('hizb')
+            ->orderBy('qrtr')
+            ->orderBy('from_id')
+            ->get()
+            ->map(fn ($chunk) => [
+                'qrtr' => (int) $chunk->qrtr,
+                'jozo' => (int) $chunk->jozo,
+                'hizb' => (int) $chunk->hizb,
+                'sora' => (int) $chunk->sora,
+                'sora_name' => $surahNames[$chunk->sora] ?? '',
+                'memorized' => collect($ranges)->contains(
+                    fn ($range) => $range[0] <= $chunk->from_id && $chunk->to_id <= $range[1]
+                ),
+            ]);
 
-                    $verses = $versesQuery->get();
+        return response()->json($chunks);
+    }
 
-                    if ($verses->isEmpty()) {
-                        return [];
-                    }
+    /** أرباع المصحف مقسومة على السور، وآيات كل منها متصلة من from_id إلى to_id. */
+    private function quranChunks(): \Illuminate\Database\Query\Builder
+    {
+        return QuranVerse::query()
+            ->selectRaw('qrtr, jozo, hizb, sora, MIN(id) as from_id, MAX(id) as to_id')
+            ->groupBy('qrtr', 'jozo', 'hizb', 'sora')
+            ->toBase();
+    }
 
-                    $surahNames = Surah::select('id', 'name')->pluck('name', 'id'); // [78 => "النبأ", ...]
+    /**
+     * المحفوظ بعد ضم المتداخل والمتجاور: مقاطع قليلة تكفي مقارنة حدود الربع بها
+     * بدل مقارنة كل آية بكل مقطع.
+     *
+     * @return list<array{int, int}>
+     */
+    private function mergedMemorizedRanges(Student $student): array
+    {
+        $ranges = $student->memorizedParts()
+            ->toBase()
+            ->get(['from_verse_id', 'to_verse_id'])
+            ->map(fn ($part) => [
+                (int) min($part->from_verse_id, $part->to_verse_id),
+                (int) max($part->from_verse_id, $part->to_verse_id),
+            ])
+            ->sortBy(fn ($range) => $range[0]);
 
-                    $chunks = $verses
-                        ->groupBy(fn ($verse) => "{$verse->qrtr}-{$verse->jozo}-{$verse->hizb}-{$verse->sora}")
-                        ->map(function ($groupedVerses) use ($memorizedRanges, $surahNames) {
-                            $first = $groupedVerses->first();
+        $merged = [];
+        foreach ($ranges as [$from, $to]) {
+            $last = array_key_last($merged);
+            if ($last !== null && $from <= $merged[$last][1] + 1) {
+                $merged[$last][1] = max($merged[$last][1], $to);
+            } else {
+                $merged[] = [$from, $to];
+            }
+        }
 
-                            $isMemorized = $groupedVerses->every(function ($verse) use ($memorizedRanges) {
-                                foreach ($memorizedRanges as [$from, $to]) {
-                                    if ($verse->id >= $from && $verse->id <= $to) {
-                                        return true;
-                                    }
-                                }
-                                return false;
-                            });
-
-                            return [
-                                'qrtr' => $first->qrtr,
-                                'jozo' => $first->jozo,
-                                'hizb' => $first->hizb,
-                                'sora' => $first->sora,
-                                'sora_name' => $surahNames[$first->sora] ?? '',
-                                'memorized' => $isMemorized,
-                            ];
-                        })
-                        ->values();
-
-                    return $chunks;
-                }
-            )
-        );
+        return $merged;
     }
 
     public function updateStudentMemorization(Request $request)
@@ -234,11 +234,8 @@ class StudentMemorizationController extends Controller
         $selected = array_flip($validated['qrtrs']);
         $now = now();
 
-        $rows = QuranVerse::query()
-            ->selectRaw('qrtr, jozo, hizb, sora, MIN(id) as from_id, MAX(id) as to_id')
-            ->groupBy('qrtr', 'jozo', 'hizb', 'sora')
+        $rows = $this->quranChunks()
             ->orderBy('from_id')
-            ->toBase()
             ->get()
             ->filter(fn ($c) => isset($selected["{$c->qrtr}-{$c->jozo}-{$c->hizb}-{$c->sora}"]))
             ->map(fn ($c) => [
@@ -260,24 +257,9 @@ class StudentMemorizationController extends Controller
             StudentMemorization::insert($rows);
         });
 
-        $this->clearMemorizationChunksCache($student->id);
-
         return response()->json([
             'message' => 'تم حفظ المحفوظات بنجاح.',
         ]);
-    }
-
-    private function memorizationChunksCacheKey(int $studentId, ?int $jozo): string
-    {
-        return sprintf('student_memorization_chunks:%d:%s', $studentId, $jozo ?? 'all');
-    }
-
-    private function clearMemorizationChunksCache(int $studentId): void
-    {
-        Cache::forget($this->memorizationChunksCacheKey($studentId, null));
-        for ($jozo = 1; $jozo <= 30; $jozo++) {
-            Cache::forget($this->memorizationChunksCacheKey($studentId, $jozo));
-        }
     }
 
     // داخل StudentMemorizationController
