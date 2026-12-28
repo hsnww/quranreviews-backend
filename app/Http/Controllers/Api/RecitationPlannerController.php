@@ -198,6 +198,16 @@ class RecitationPlannerController extends Controller
         ]);
     }
 
+    public function reopenSession(Request $request, RecitationSession $session)
+    {
+        $this->authorizeSession($request, $session);
+
+        return response()->json([
+            'message' => 'تم التراجع عن أرشفة الجلسة',
+            'session' => $this->completionService->reopenSession($session),
+        ]);
+    }
+
     public function archive(Request $request)
     {
         $query = RecitationHistory::query()

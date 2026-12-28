@@ -190,6 +190,62 @@ class RecitationPlannerApiTest extends TestCase
         ]);
     }
 
+    public function test_complete_session_is_idempotent_and_can_be_undone(): void
+    {
+        $user = User::factory()->create();
+        Sanctum::actingAs($user);
+        $plan = RecitationPlan::create([
+            'user_id' => $user->id,
+            'period_type' => 'weekly',
+            'start_date' => '2026-05-10',
+            'end_date' => '2026-05-16',
+            'status' => 'active',
+        ]);
+        [$session, $other] = array_map(function (string $prayer) use ($plan, $user) {
+            $session = RecitationSession::create([
+                'plan_id' => $plan->id,
+                'user_id' => $user->id,
+                'date' => '2026-05-11',
+                'day_of_week' => 1,
+                'prayer_name' => $prayer,
+                'execution_status' => 'scheduled',
+            ]);
+            $session->segments()->create([
+                'rakaa_number' => 1,
+                'start_surah' => 1,
+                'start_ayah' => 1,
+                'end_surah' => 1,
+                'end_ayah' => 7,
+                'order_index' => 0,
+            ]);
+
+            return $session;
+        }, ['fajr', 'isha']);
+        $url = "/api/recitation/sessions/{$session->id}/complete";
+
+        $this->postJson("/api/recitation/sessions/{$other->id}/complete")->assertOk();
+        $this->postJson($url)->assertOk();
+        // إعادة الإرسال بعد تعديل المقطع: سجل واحد بآخر نسخة.
+        $session->segments()->update(['end_ayah' => 5]);
+        $this->postJson($url)->assertOk()->assertJsonPath('session.execution_status', 'completed');
+        $this->assertDatabaseCount('recitation_history', 2);
+        $this->assertDatabaseHas('recitation_history', ['session_id' => $session->id, 'end_ayah' => 5]);
+
+        Sanctum::actingAs(User::factory()->create());
+        $this->deleteJson($url)->assertForbidden();
+
+        Sanctum::actingAs($user);
+        $this->deleteJson($url)->assertOk()->assertJsonPath('session.execution_status', 'scheduled');
+        $this->deleteJson($url)->assertOk();
+        $this->assertDatabaseMissing('recitation_history', ['session_id' => $session->id]);
+        $this->assertDatabaseHas('recitation_history', ['session_id' => $other->id]);
+
+        // أُفرغت الجلسة بعد أرشفتها: يبقى ما أُرشف.
+        $other->segments()->delete();
+        $this->postJson("/api/recitation/sessions/{$other->id}/complete")->assertOk();
+        $this->assertDatabaseHas('recitation_history', ['session_id' => $other->id]);
+    }
+
     public function test_ayah_status_returns_future_and_past_metrics(): void
     {
         Carbon::setTestNow('2026-05-20 10:00:00');

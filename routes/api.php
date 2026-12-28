@@ -68,6 +68,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/recitation/segments/{segment}', [RecitationPlannerController::class, 'updateSegment']);
     Route::delete('/recitation/segments/{segment}', [RecitationPlannerController::class, 'destroySegment']);
     Route::post('/recitation/sessions/{session}/complete', [RecitationPlannerController::class, 'completeSession']);
+    Route::delete('/recitation/sessions/{session}/complete', [RecitationPlannerController::class, 'reopenSession']);
     Route::get('/recitation/archive', [RecitationPlannerController::class, 'archive']);
     Route::get('/recitation/ayah-status', [RecitationPlannerController::class, 'ayahStatus']);
     Route::get('/recitation/surah-summary', [RecitationPlannerController::class, 'surahSummary']);
