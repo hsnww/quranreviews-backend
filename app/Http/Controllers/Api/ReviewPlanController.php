@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\QuranVerse;
 use App\Models\Student;
 use App\Models\StudyPlan;
+use App\Services\StudyPlanRescheduler;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -158,6 +159,24 @@ class ReviewPlanController extends Controller
         ]);
 
         return response()->json(['plan' => $plan->toSummary()]);
+    }
+
+    /** تغيير تاريخ يوم درس، وما بعده يتبعه تلقائيًا */
+    public function moveDay(Request $request, StudyPlan $plan, int $day, StudyPlanRescheduler $rescheduler)
+    {
+        if ($plan->student_id !== $request->user()->student?->id) {
+            return response()->json(['message' => 'الخطة غير موجودة.'], 404);
+        }
+
+        $validated = $request->validate([
+            // التاريخ المعروض لليوم قبل تغييره
+            'current_date' => 'required|date_format:Y-m-d',
+            'date' => 'required|date_format:Y-m-d|after:-2 years|before:+2 years',
+        ]);
+
+        $rescheduler->moveDay($plan, $day, $validated['current_date'], $validated['date']);
+
+        return response()->json(['plan' => $plan->refresh()->toSummary()]);
     }
 
     /** حذف خطة واحدة: DELETE /review-plans/{plan} */

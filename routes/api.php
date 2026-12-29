@@ -49,6 +49,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/review-plans', [ReviewPlanController::class, 'destroy']);
     Route::patch('/review-plans/{plan}', [ReviewPlanController::class, 'update'])->whereNumber('plan');
     Route::delete('/review-plans/{plan}', [ReviewPlanController::class, 'destroyPlan'])->whereNumber('plan');
+    Route::patch('/review-plans/{plan}/days/{day}', [ReviewPlanController::class, 'moveDay'])->whereNumber(['plan', 'day']);
 
     Route::get('/quiz-sessions', [QuizSessionController::class, 'index']);
     Route::post('/quiz-sessions', [QuizSessionController::class, 'store'])
