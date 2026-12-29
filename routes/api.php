@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\ArticleController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\AzkarController;
 use App\Http\Controllers\Api\EmailController;
 use App\Http\Controllers\Api\NewChunksController;
 use App\Http\Controllers\Api\QuranController;
@@ -105,6 +106,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('auth:sanctum')->post('/logout', [AuthController::class, 'logout']);
     Route::middleware(['auth:sanctum', 'throttle:auth'])->delete('/user', [AuthController::class, 'deleteUser']);
     Route::middleware(['auth:sanctum', 'throttle:10,1'])->post('/token/refresh', [AuthController::class, 'refreshToken']);
+
+    // أذكار المسلم لتطبيق الجوال — عامة للقراءة فقط
+    Route::middleware('throttle:60,1')->get('/azkar', [AzkarController::class, 'index']);
 
     // مدونة الموقع — عامة للقراءة فقط
     // طلبات الواجهة تأتي من سيرفر Next نفسه (IP واحد) مع تخزين مؤقت، فالحد واسع نسبيًا
