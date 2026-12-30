@@ -81,6 +81,12 @@ class UserResource extends Resource
                     })
                     ->color(fn (string $state) => $state === 'تصله' ? 'success' : 'gray'),
 
+                Tables\Columns\TextColumn::make('app_first_seen_at')
+                    ->label('أول استخدام للتطبيق')
+                    ->dateTime('d M Y - H:i', 'Asia/Riyadh')
+                    ->placeholder('—')
+                    ->sortable(),
+
                 Tables\Columns\IconColumn::make('student')
                     ->label('طالب؟')
                     ->getStateUsing(fn (User $record): bool => $record->student()->exists())
@@ -112,6 +118,12 @@ class UserResource extends Resource
                     ->nullable()
                     ->trueLabel('المؤكَّدون')
                     ->falseLabel('غير المؤكَّدين'),
+
+                Tables\Filters\TernaryFilter::make('app_first_seen_at')
+                    ->label('تطبيق الجوال')
+                    ->nullable()
+                    ->trueLabel('استخدموا التطبيق')
+                    ->falseLabel('لم يُرصد استخدامهم'),
 
                 Tables\Filters\Filter::make('mailable')
                     ->label('تصلهم التحديثات')

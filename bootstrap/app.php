@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // حد عام للطلبات على مسارات api (معرَّف في AppServiceProvider).
         $middleware->throttleApi('api');
+        $middleware->appendToGroup('api', \App\Http\Middleware\RecordMobileAppUse::class);
 
         $middleware->alias([
             'csrf' => \App\Http\Middleware\VerifyCsrfToken::class,

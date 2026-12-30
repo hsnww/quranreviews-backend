@@ -37,6 +37,7 @@ class User extends Authenticatable implements FilamentUser
     protected $hidden = [
         'password',
         'remember_token',
+        'app_first_seen_at',
     ];
 
     /**
@@ -49,6 +50,7 @@ class User extends Authenticatable implements FilamentUser
         return [
             'email_verified_at' => 'datetime',
             'updates_unsubscribed_at' => 'datetime',
+            'app_first_seen_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
